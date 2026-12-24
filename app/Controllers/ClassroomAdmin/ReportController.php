@@ -83,22 +83,109 @@ class ReportController
     }
 
     /**
+     * ตรวจสอบว่าเป็นคำขอแบบ AJAX / Fetch หรือไม่
+     */
+    private function isAjaxRequest(): bool
+    {
+        $xrw = strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''));
+        if ($xrw === 'xmlhttprequest') {
+            return true;
+        }
+        $accept = strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? ''));
+        return str_contains($accept, 'application/json');
+    }
+
+    /**
+     * ส่งข้อผิดพลาดกลับอย่างเหมาะสม (JSON สำหรับ AJAX / Redirect สำหรับฟอร์มปกติ)
+     */
+    private function respondExportError(int $statusCode, string $message, ?string $adminDetail = null): void
+    {
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+
+        if ($this->isAjaxRequest()) {
+            http_response_code($statusCode);
+            header('Content-Type: application/json; charset=utf-8');
+            $payload = [
+                'success' => false,
+                'message' => $message,
+            ];
+            if ($adminDetail !== null && $adminDetail !== '' && Auth::isAdmin()) {
+                $payload['detail'] = $adminDetail;
+            }
+            echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        http_response_code($statusCode);
+        $_SESSION['error'] = $message;
+        header('Location: ' . BASE_URL . '/report');
+        exit;
+    }
+
+    /**
+     * แปลงโครงสร้าง MongoDB BSONDocument / BSONArray เป็น PHP array ล้วนแบบ recursive
+     */
+    private function normalizeBson($value)
+    {
+        if ($value instanceof \MongoDB\Model\BSONDocument || $value instanceof \MongoDB\Model\BSONArray) {
+            $value = $value->getArrayCopy();
+        } elseif (is_object($value) && $value instanceof \Traversable) {
+            $value = iterator_to_array($value);
+        }
+
+        if (is_array($value)) {
+            $result = [];
+            foreach ($value as $k => $v) {
+                $result[$k] = $this->normalizeBson($v);
+            }
+            return $result;
+        }
+
+        return $value;
+    }
+
+    /**
+     * หาโฟลเดอร์ชั่วคราวที่เขียนได้สำหรับ mPDF (fallback ไปยัง system temp หาก BASE_PATH/tmp เขียนไม่ได้)
+     */
+    private function resolveMpdfTempDir(): string
+    {
+        $candidates = [
+            BASE_PATH . '/tmp',
+            rtrim(sys_get_temp_dir(), '/\\') . '/edusync_mpdf',
+        ];
+
+        foreach ($candidates as $dir) {
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+            $mpdfSub = $dir . '/mpdf';
+            if (!is_dir($mpdfSub)) {
+                @mkdir($mpdfSub, 0775, true);
+            }
+            if (is_dir($dir) && is_writable($dir) && is_dir($mpdfSub) && is_writable($mpdfSub)) {
+                return $dir;
+            }
+        }
+
+        return BASE_PATH . '/tmp';
+    }
+
+    /**
      * ดึงข้อมูลและสร้าง PDF
      */
     public function exportPdf()
     {
         Auth::requireApproved();
-        
+
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header('Location: ' . BASE_URL . '/report');
             exit;
         }
 
         if (!ClassroomAdminTermHelper::verifyCsrfToken($_POST['csrf_token'] ?? null)) {
-            http_response_code(403);
-            $_SESSION['error'] = 'เซสชันหมดอายุหรือไม่ถูกต้อง กรุณารีเฟรชหน้าเว็บแล้วลองใหม่';
-            header('Location: ' . BASE_URL . '/report');
-            exit;
+            $this->respondExportError(403, 'เซสชันหมดอายุหรือไม่ถูกต้อง กรุณารีเฟรชหน้าเว็บแล้วลองใหม่');
         }
 
         $classroomId = trim((string)($_POST['classroom_id'] ?? ''));
@@ -115,227 +202,274 @@ class ReportController
             'growth', 'growth_semester',
         ];
         if (!in_array($reportType, $validReportTypes, true)) {
-            http_response_code(400);
-            $_SESSION['error'] = 'ประเภทรายงานไม่ถูกต้อง';
-            header('Location: ' . BASE_URL . '/report');
-            exit;
+            $this->respondExportError(400, 'ประเภทรายงานไม่ถูกต้อง');
         }
 
         if (!ClassroomAdminTermHelper::isValidYearMonth($yearMonth)) {
-            http_response_code(400);
-            $_SESSION['error'] = 'รูปแบบเดือนไม่ถูกต้อง';
-            header('Location: ' . BASE_URL . '/report');
-            exit;
+            $this->respondExportError(400, 'รูปแบบเดือนไม่ถูกต้อง');
         }
 
         if (empty($classroomId)) {
-            $_SESSION['error'] = 'กรุณาเลือกห้องเรียน';
-            header('Location: ' . BASE_URL . '/report');
-            exit;
+            $this->respondExportError(400, 'กรุณาเลือกห้องเรียน');
         }
 
-        $classroom = $this->classroomModel->findById($classroomId);
-        if (!ClassroomAdminTermHelper::canAccessClassroom($classroom, Auth::user())) {
-            http_response_code(403);
-            $_SESSION['error'] = 'ไม่พบข้อมูลห้องเรียน หรือคุณไม่มีสิทธิ์เข้าถึงห้องเรียนนี้';
-            header('Location: ' . BASE_URL . '/report');
-            exit;
-        }
+        try {
+            $classroom = $this->classroomModel->findById($classroomId);
+            if (!ClassroomAdminTermHelper::canAccessClassroom($classroom, Auth::user())) {
+                $this->respondExportError(403, 'ไม่พบข้อมูลห้องเรียน หรือคุณไม่มีสิทธิ์เข้าถึงห้องเรียนนี้');
+            }
 
-        $students = $this->studentModel->findByLevelAndRoom($classroom['level'], $classroom['room']);
-        $settings = SystemSetting::getAll();
-        
-        $parts = explode('-', $yearMonth);
-        $year = (int)$parts[0];
-        $month = (int)$parts[1];
-        
-        $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $month, $year);
-        $customHolidays = $this->customHolidayModel->getHolidays($year, $month);
-        $holidays = ThaiHolidayHelper::getHolidaysForMonth($year, $month, $customHolidays);
+            $level = (string)($classroom['level'] ?? '');
+            $room  = (string)($classroom['room'] ?? '');
+            $students = $this->studentModel->findByLevelAndRoom($level, $room);
+            $settings = SystemSetting::getAll();
 
-        // เราจะสร้างตัวแปรเพื่อเก็บข้อมูลที่จะส่งไปให้หน้า View PDF
-        $data = [
-            'classroom' => $classroom,
-            'students' => $students,
-            'yearMonth' => $yearMonth,
-            'reportType' => $reportType,
-            'settings' => $settings,
-            'daysInMonth' => $daysInMonth,
-            'holidays' => $holidays,
-            'year' => $year,
-            'month' => $month
-        ];
+            $parts = explode('-', $yearMonth);
+            $year = (int)$parts[0];
+            $month = (int)$parts[1];
 
-        $teacher1 = isset($classroom['teacher_id']) ? $this->userModel->findById((string)$classroom['teacher_id']) : null;
-        $teacher2 = isset($classroom['teacher_id_2']) ? $this->userModel->findById((string)$classroom['teacher_id_2']) : null;
-        
-        $data['teacherName'] = $teacher1 ? (($teacher1['prefix'] ?? '') . ($teacher1['first_name'] ?? '') . ' ' . ($teacher1['last_name'] ?? '')) : '';
-        $data['teacher2Name'] = $teacher2 ? (($teacher2['prefix'] ?? '') . ($teacher2['first_name'] ?? '') . ' ' . ($teacher2['last_name'] ?? '')) : '';
+            $daysInMonth = (int) date('t', mktime(0, 0, 0, $month, 1, $year));
+            $customHolidays = $this->customHolidayModel->getHolidays($year, $month);
+            $holidays = ThaiHolidayHelper::getHolidaysForMonth($year, $month, $customHolidays);
 
-        $isSemesterReport = strpos($reportType, '_semester') !== false;
-        $baseReportType = str_replace('_semester', '', $reportType);
+            // เราจะสร้างตัวแปรเพื่อเก็บข้อมูลที่จะส่งไปให้หน้า View PDF
+            $data = [
+                'classroom' => $classroom,
+                'students' => $students,
+                'yearMonth' => $yearMonth,
+                'reportType' => $reportType,
+                'settings' => $settings,
+                'daysInMonth' => $daysInMonth,
+                'holidays' => $holidays,
+                'year' => $year,
+                'month' => $month
+            ];
 
-        if ($isSemesterReport && !empty($termId)) {
-            $termContext = ClassroomAdminTermHelper::resolveSelectedTerm($this->academicYearModel, $termId);
-            $term = $termContext['selectedTerm'];
-        } else {
-            $resolvedTerm = ClassroomAdminTermHelper::resolveForMonth($this->academicYearModel, $termId, $yearMonth);
-            $term = $resolvedTerm['term'];
-        }
+            $teacher1Id = trim((string)($classroom['teacher_id'] ?? ''));
+            $teacher2Id = trim((string)($classroom['teacher_id_2'] ?? ''));
+            $teacher1 = $teacher1Id !== '' ? $this->userModel->findById($teacher1Id) : null;
+            $teacher2 = $teacher2Id !== '' ? $this->userModel->findById($teacher2Id) : null;
 
-        $academicYear = $term ? ($term['year'] ?? '') : '';
-        $semester = $term ? ($term['semester'] ?? '') : '';
-        $data['semester'] = $semester;
-        $data['academicYear'] = $academicYear;
-        $data['term_start_date'] = $term ? ($term['start_date'] ?? null) : null;
-        $data['term_end_date'] = $term ? ($term['end_date'] ?? null) : null;
+            $data['teacherName'] = $teacher1 ? trim(($teacher1['prefix'] ?? '') . ($teacher1['first_name'] ?? '') . ' ' . ($teacher1['last_name'] ?? '')) : '';
+            $data['teacher2Name'] = $teacher2 ? trim(($teacher2['prefix'] ?? '') . ($teacher2['first_name'] ?? '') . ' ' . ($teacher2['last_name'] ?? '')) : '';
 
-        switch ($baseReportType) {
-            case 'attendance':
-                $record = $isSemesterReport 
-                    ? $this->attendanceModel->findSemesterRecords($classroomId, $academicYear, $semester) 
-                    : $this->attendanceModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
-                break;
-            case 'milk':
-                $record = $isSemesterReport 
-                    ? $this->milkModel->findSemesterRecords($classroomId, $academicYear, $semester) 
-                    : $this->milkModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
-                break;
-            case 'lunch':
-                $record = $isSemesterReport 
-                    ? $this->lunchModel->findSemesterRecords($classroomId, $academicYear, $semester) 
-                    : $this->lunchModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
-                break;
-            case 'toothbrush':
-                $record = $isSemesterReport 
-                    ? $this->toothbrushModel->findSemesterRecords($classroomId, $academicYear, $semester) 
-                    : $this->toothbrushModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
-                break;
-            case 'growth':
-                $record = $isSemesterReport 
-                    ? $this->growthModel->findSemesterRecords($classroomId, $academicYear, $semester) 
-                    : $this->growthModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
-                break;
-            case 'savings':
-                $record = $isSemesterReport 
-                    ? $this->savingsModel->findSemesterRecords($classroomId, $academicYear, $semester) 
-                    : $this->savingsModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
-                break;
-            default:
-                $record = null;
-        }
+            $isSemesterReport = strpos($reportType, '_semester') !== false;
+            $baseReportType = str_replace('_semester', '', $reportType);
 
-        if ($baseReportType === 'growth') {
-            $activityData = [];
-            if ($isSemesterReport) {
-                if ($record) {
-                    foreach ($record as $monthlyRecord) {
-                        $ym = $monthlyRecord['year_month'];
-                        if (!empty($monthlyRecord['records'])) {
-                            foreach ($monthlyRecord['records'] as $item) {
-                                $itemArr = (array)$item;
-                                $sid = (string)($itemArr['student_id'] ?? '');
-                                if ($sid) {
-                                    $activityData[$ym][$sid] = $itemArr;
+            if ($isSemesterReport && !empty($termId)) {
+                $termContext = ClassroomAdminTermHelper::resolveSelectedTerm($this->academicYearModel, (string)$termId);
+                $term = $termContext['selectedTerm'];
+            } else {
+                $resolvedTerm = ClassroomAdminTermHelper::resolveForMonth($this->academicYearModel, $termId !== null ? (string)$termId : null, $yearMonth);
+                $term = $resolvedTerm['term'];
+            }
+
+            $academicYear = $term ? (string)($term['year'] ?? '') : '';
+            $semester = $term ? (string)($term['semester'] ?? '') : '';
+            $data['semester'] = $semester;
+            $data['academicYear'] = $academicYear;
+            $data['term_start_date'] = $term ? ($term['start_date'] ?? null) : null;
+            $data['term_end_date'] = $term ? ($term['end_date'] ?? null) : null;
+
+            switch ($baseReportType) {
+                case 'attendance':
+                    $record = $isSemesterReport
+                        ? $this->attendanceModel->findSemesterRecords($classroomId, $academicYear, $semester)
+                        : $this->attendanceModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
+                    break;
+                case 'milk':
+                    $record = $isSemesterReport
+                        ? $this->milkModel->findSemesterRecords($classroomId, $academicYear, $semester)
+                        : $this->milkModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
+                    break;
+                case 'lunch':
+                    $record = $isSemesterReport
+                        ? $this->lunchModel->findSemesterRecords($classroomId, $academicYear, $semester)
+                        : $this->lunchModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
+                    break;
+                case 'toothbrush':
+                    $record = $isSemesterReport
+                        ? $this->toothbrushModel->findSemesterRecords($classroomId, $academicYear, $semester)
+                        : $this->toothbrushModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
+                    break;
+                case 'growth':
+                    $record = $isSemesterReport
+                        ? $this->growthModel->findSemesterRecords($classroomId, $academicYear, $semester)
+                        : $this->growthModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
+                    break;
+                case 'savings':
+                    $record = $isSemesterReport
+                        ? $this->savingsModel->findSemesterRecords($classroomId, $academicYear, $semester)
+                        : $this->savingsModel->findMonthlyRecord($classroomId, $academicYear, $semester, $yearMonth);
+                    break;
+                default:
+                    $record = null;
+            }
+
+            if ($baseReportType === 'growth') {
+                $activityData = [];
+                if ($isSemesterReport) {
+                    if ($record) {
+                        foreach ($record as $monthlyRecord) {
+                            $ym = (string)($monthlyRecord['year_month'] ?? '');
+                            if ($ym === '') continue;
+                            $rawItems = $this->normalizeBson($monthlyRecord['records'] ?? []);
+                            if (is_array($rawItems)) {
+                                foreach ($rawItems as $item) {
+                                    $itemArr = is_array($item) ? $item : (array)$item;
+                                    $sid = (string)($itemArr['student_id'] ?? '');
+                                    if ($sid !== '') {
+                                        $activityData[$ym][$sid] = $itemArr;
+                                    }
                                 }
+                            }
+                        }
+                    }
+                } else {
+                    $rawItems = $record ? $this->normalizeBson($record['records'] ?? []) : [];
+                    if (is_array($rawItems)) {
+                        foreach ($rawItems as $item) {
+                            $itemArr = is_array($item) ? $item : (array)$item;
+                            $sid = (string)($itemArr['student_id'] ?? '');
+                            if ($sid !== '') {
+                                $activityData[$sid] = $itemArr;
                             }
                         }
                     }
                 }
             } else {
-                if ($record && !empty($record['records'])) {
-                    foreach ($record['records'] as $item) {
-                        $itemArr = (array)$item;
-                        $sid = (string)($itemArr['student_id'] ?? '');
-                        if ($sid) {
-                            $activityData[$sid] = $itemArr;
+                if ($isSemesterReport) {
+                    $activityData = [];
+                    if ($record) {
+                        foreach ($record as $monthlyRecord) {
+                            $ym = (string)($monthlyRecord['year_month'] ?? '');
+                            if ($ym === '') continue;
+                            $normalized = $this->normalizeBson($monthlyRecord['records'] ?? []);
+                            $activityData[$ym] = is_array($normalized) ? $normalized : [];
                         }
                     }
+                } else {
+                    $normalized = $record ? $this->normalizeBson($record['records'] ?? []) : [];
+                    $activityData = is_array($normalized) ? $normalized : [];
                 }
             }
-        } else {
-            if ($isSemesterReport) {
-                $activityData = [];
-                if ($record) {
-                    foreach ($record as $monthlyRecord) {
-                        $ym = $monthlyRecord['year_month'];
-                        $activityData[$ym] = $monthlyRecord['records'] ?? [];
-                    }
-                }
-            } else {
-                $activityData = $record ? ($record['records'] ?? []) : [];
-            }
-        }
-        
-        $data['activityData'] = $activityData;
-        $data['isSemesterReport'] = $isSemesterReport;
-        $data['baseReportType'] = $baseReportType;
 
-        // กรณีเป็นภาคเรียนย้อนหลัง ให้รวม/ดึงรายชื่อนักเรียนที่เคยมีบันทึกในภาคเรียนนั้นด้วย
-        $currentTerm = $this->academicYearModel->getCurrent();
-        $isReadOnlyReport = !$term || !$currentTerm || ((string)$term['_id'] !== (string)$currentTerm['_id']);
-        if ($isReadOnlyReport && !empty($activityData)) {
-            $recordedIds = [];
-            if ($isSemesterReport) {
-                foreach ($activityData as $ymData) {
-                    foreach (array_keys((array)$ymData) as $sid) {
+            $data['activityData'] = $activityData;
+            $data['isSemesterReport'] = $isSemesterReport;
+            $data['baseReportType'] = $baseReportType;
+
+            // เตรียมข้อมูลวันหยุดและจำนวนวันเปิดเรียนล่วงหน้าสำหรับรายงานรายภาคเรียน
+            if ($isSemesterReport && $baseReportType !== 'growth') {
+                $semesterHolidayCache = [];
+                $semesterOpenedDaysCache = [];
+                $termStartDate = $data['term_start_date'];
+                $termEndDate   = $data['term_end_date'];
+
+                foreach (array_keys($activityData) as $ym) {
+                    if (!ClassroomAdminTermHelper::isValidYearMonth((string)$ym)) {
+                        continue;
+                    }
+                    $ymParts = explode('-', (string)$ym);
+                    $y = (int)$ymParts[0];
+                    $m = (int)$ymParts[1];
+                    $cHol = $this->customHolidayModel->getHolidays($y, $m);
+                    $hols = ThaiHolidayHelper::getHolidaysForMonth($y, $m, $cHol);
+                    $semesterHolidayCache[$ym] = $hols;
+
+                    $dim = (int) date('t', mktime(0, 0, 0, $m, 1, $y));
+                    $openedDays = 0;
+                    for ($d = 1; $d <= $dim; $d++) {
+                        $ts = mktime(0, 0, 0, $m, $d, $y);
+                        $dateStr = date('Y-m-d', $ts);
+                        $dow = (int) date('w', $ts);
+                        $isWeekend = ($dow === 0 || $dow === 6);
+
+                        $outOfTerm = false;
+                        if (!empty($termStartDate) && $dateStr < $termStartDate) $outOfTerm = true;
+                        if (!empty($termEndDate) && $dateStr > $termEndDate) $outOfTerm = true;
+
+                        if (!$isWeekend && empty($hols[$d]) && !$outOfTerm) {
+                            $openedDays++;
+                        }
+                    }
+                    $semesterOpenedDaysCache[$ym] = $openedDays;
+                }
+                $data['semesterHolidayCache'] = $semesterHolidayCache;
+                $data['semesterOpenedDaysCache'] = $semesterOpenedDaysCache;
+            }
+
+            // กรณีเป็นภาคเรียนย้อนหลัง ให้รวม/ดึงรายชื่อนักเรียนที่เคยมีบันทึกในภาคเรียนนั้นด้วย
+            $currentTerm = $this->academicYearModel->getCurrent();
+            $isReadOnlyReport = !$term || !$currentTerm || ((string)$term['_id'] !== (string)$currentTerm['_id']);
+            if ($isReadOnlyReport && !empty($activityData)) {
+                $recordedIds = [];
+                if ($isSemesterReport) {
+                    foreach ($activityData as $ymData) {
+                        if (is_array($ymData)) {
+                            foreach (array_keys($ymData) as $sid) {
+                                $recordedIds[(string)$sid] = true;
+                            }
+                        }
+                    }
+                } else {
+                    foreach (array_keys($activityData) as $sid) {
                         $recordedIds[(string)$sid] = true;
                     }
                 }
-            } else {
-                foreach (array_keys((array)$activityData) as $sid) {
-                    $recordedIds[(string)$sid] = true;
+
+                if (!empty($recordedIds)) {
+                    $allStudents = $this->studentModel->findAll();
+                    $resolvedStudents = ClassroomAdminTermHelper::resolveStudentsForClassroom(
+                        $allStudents,
+                        $classroom,
+                        array_keys($recordedIds),
+                        true
+                    );
+                    if (!empty($resolvedStudents)) {
+                        usort($resolvedStudents, function($a, $b) {
+                            $getGenderCode = function($student) {
+                                $prefix = $student['prefix'] ?? '';
+                                if ($prefix === 'เด็กชาย' || $prefix === 'นาย') return 1;
+                                if ($prefix === 'เด็กหญิง' || $prefix === 'นางสาว' || $prefix === 'นาง') return 2;
+                                $rawGender = $student['raw_data']['เพศ'] ?? '';
+                                if ($rawGender === 'ชาย') return 1;
+                                if ($rawGender === 'หญิง') return 2;
+                                return 3;
+                            };
+                            $gA = $getGenderCode($a);
+                            $gB = $getGenderCode($b);
+                            if ($gA !== $gB) return $gA <=> $gB;
+                            return ((int)($a['student_id'] ?? 0)) <=> ((int)($b['student_id'] ?? 0));
+                        });
+                        $data['students'] = $resolvedStudents;
+                    }
                 }
             }
 
-            if (!empty($recordedIds)) {
-                $allStudents = $this->studentModel->findAll();
-                $resolvedStudents = ClassroomAdminTermHelper::resolveStudentsForClassroom(
-                    $allStudents,
-                    $classroom,
-                    array_keys($recordedIds),
-                    true
-                );
-                if (!empty($resolvedStudents)) {
-                    usort($resolvedStudents, function($a, $b) {
-                        $getGenderCode = function($student) {
-                            $prefix = $student['prefix'] ?? '';
-                            if ($prefix === 'เด็กชาย' || $prefix === 'นาย') return 1;
-                            if ($prefix === 'เด็กหญิง' || $prefix === 'นางสาว' || $prefix === 'นาง') return 2;
-                            $rawGender = $student['raw_data']['เพศ'] ?? '';
-                            if ($rawGender === 'ชาย') return 1;
-                            if ($rawGender === 'หญิง') return 2;
-                            return 3;
-                        };
-                        $gA = $getGenderCode($a);
-                        $gB = $getGenderCode($b);
-                        if ($gA !== $gB) return $gA <=> $gB;
-                        return ((int)($a['student_id'] ?? 0)) <=> ((int)($b['student_id'] ?? 0));
-                    });
-                    $data['students'] = $resolvedStudents;
-                }
+            // เราจะใช้ template แยกสำหรับ semester
+            $templateFile = $isSemesterReport
+                ? '/views/classroom_admin/partials/_report_semester_template_pdf.php'
+                : '/views/classroom_admin/partials/_report_template_pdf.php';
+
+            // 1. ดึง HTML ออกมาจาก View
+            ob_start();
+            extract($data);
+            require BASE_PATH . $templateFile;
+            $html = ob_get_clean();
+
+            // 2. สร้าง PDF ด้วย mPDF
+            if (!class_exists(Mpdf::class)) {
+                $this->respondExportError(500, 'ไม่พบไลบรารีสร้าง PDF (mPDF) บนเซิร์ฟเวอร์', 'Missing vendor package: mpdf/mpdf');
             }
-        }
-        
-        // เราจะใช้ template แยกสำหรับ semester
-        $templateFile = $isSemesterReport 
-            ? '/views/classroom_admin/partials/_report_semester_template_pdf.php' 
-            : '/views/classroom_admin/partials/_report_template_pdf.php';
 
-        // 1. ดึง HTML ออกมาจาก View
-        ob_start();
-        extract($data);
-        require BASE_PATH . $templateFile;
-        $html = ob_get_clean();
+            @ini_set('pcre.backtrack_limit', '5000000');
 
-        // 2. สร้าง PDF ด้วย mPDF
-        try {
             $defaultConfig = (new \Mpdf\Config\ConfigVariables())->getDefaults();
             $fontDirs = $defaultConfig['fontDir'];
-            
+
             $defaultFontConfig = (new \Mpdf\Config\FontVariables())->getDefaults();
             $fontData = $defaultFontConfig['fontdata'];
-            
+
             $mpdf = new Mpdf([
                 'mode' => 'utf-8',
                 'format' => ($baseReportType !== 'growth') ? 'A4-L' : 'A4',
@@ -358,24 +492,35 @@ class ReportController
                 ],
                 'default_font_size' => 12,
                 'default_font' => 'thsarabun',
-                'tempDir' => BASE_PATH . '/tmp'
+                'tempDir' => $this->resolveMpdfTempDir(),
             ]);
-            
+
             // ปรับ Title ของไฟล์ PDF
-            $mpdf->SetTitle('รายงานสรุปผล - ' . ($classroom['level'] ?? '') . '/' . ($classroom['room'] ?? ''));
-            
+            $mpdf->SetTitle('รายงานสรุปผล - ' . $level . '/' . $room);
+
             // พิมพ์ HTML ลงใน PDF
-            $mpdf->WriteHTML($html);
-            
+            $mpdf->WriteHTML((string)$html);
+
+            // ล้าง buffer ที่อาจค้างอยู่ก่อนส่ง PDF stream
+            while (ob_get_level() > 0) {
+                @ob_end_clean();
+            }
+
             // ดาวน์โหลดหรือดูในเบราว์เซอร์ ('I' = ดู, 'D' = ดาวน์โหลด)
             $filename = 'Report_' . date('Ymd_His') . '.pdf';
             $mpdf->Output($filename, 'I');
-            
-        } catch (\Mpdf\MpdfException $e) {
-            error_log('ReportController::exportPdf error: ' . $e->getMessage());
-            $_SESSION['error'] = 'เกิดข้อผิดพลาดในการสร้าง PDF กรุณาลองใหม่อีกครั้ง';
-            header('Location: ' . BASE_URL . '/report');
             exit;
+
+        } catch (\Throwable $e) {
+            error_log(sprintf(
+                'ReportController::exportPdf error [%s]: %s in %s:%d',
+                get_class($e),
+                $e->getMessage(),
+                $e->getFile(),
+                $e->getLine()
+            ));
+            $shortDetail = get_class($e) . ': ' . $e->getMessage();
+            $this->respondExportError(500, 'เกิดข้อผิดพลาดในการสร้าง PDF กรุณาลองใหม่อีกครั้ง', $shortDetail);
         }
     }
 }

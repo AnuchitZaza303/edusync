@@ -8,9 +8,10 @@ $thaiMonths = [
     '05' => 'พฤษภาคม', '06' => 'มิถุนายน', '07' => 'กรกฎาคม', '08' => 'สิงหาคม',
     '09' => 'กันยายน', '10' => 'ตุลาคม', '11' => 'พฤศจิกายน', '12' => 'ธันวาคม'
 ];
-$parts = explode('-', $yearMonth);
-$monthName = $thaiMonths[$parts[1]];
-$yearThai = (int)$parts[0] + 543;
+$parts = explode('-', (string)$yearMonth);
+$monthName = $thaiMonths[$parts[1] ?? '01'] ?? ($parts[1] ?? '');
+$yearThai = (int)($parts[0] ?? date('Y')) + 543;
+$esc = static fn($v): string => htmlspecialchars(is_scalar($v) ? (string)$v : '', ENT_QUOTES, 'UTF-8');
 
 $studentCount = count($students ?? []);
 $isLandscape = ($reportType !== 'growth');
@@ -193,8 +194,13 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
         <table style="border: none; width: 100%; margin: 0; padding: 0;">
             <tr>
                 <td style="border: none; text-align: center; vertical-align: middle; padding: 0;">
-                    <?php if(!empty($settings['school_logo'])): ?>
-                        <img src="<?= htmlspecialchars(BASE_PATH . '/' . ltrim($settings['school_logo'], '/')) ?>" style="height: <?= $logoHeight ?>; vertical-align: middle; margin-right: 6px;">
+                    <?php
+                    $schoolLogoPath = !empty($settings['school_logo'])
+                        ? (BASE_PATH . '/' . ltrim((string)$settings['school_logo'], '/'))
+                        : '';
+                    if ($schoolLogoPath !== '' && is_file($schoolLogoPath)):
+                    ?>
+                        <img src="<?= $esc($schoolLogoPath) ?>" style="height: <?= $logoHeight ?>; vertical-align: middle; margin-right: 6px;">
                     <?php endif; ?>
                     <span style="font-size: <?= $titleFontSize ?>; font-weight: bold; vertical-align: middle;">
                         <?= htmlspecialchars($title) ?>
@@ -317,7 +323,8 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
                     </td>
                     <?php 
                     for($d=1; $d<=$daysInMonth; $d++): 
-                        $val = $activityData[$sid][$d] ?? '';
+                        $rawVal = $activityData[$sid][$d] ?? ($activityData[$sid][(string)$d] ?? '');
+                        $val = is_scalar($rawVal) ? (string)$rawVal : '';
                         
                         // เช็คว่าเป็นวันหยุดหรือไม่
                         $timestamp = mktime(0, 0, 0, $month, $d, $year);
@@ -351,7 +358,7 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
                             elseif ($val === '-') $stats['absent']++;
                         }
                     ?>
-                        <td><?= htmlspecialchars($val) ?></td>
+                        <td><?= $esc($val) ?></td>
                     <?php endfor; 
                         
                         if ($reportType === 'savings') {
@@ -503,14 +510,14 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
                                     $bm = (int)$parts[1];
                                     $by = (int)$parts[2] - 543;
                                     try {
-                                        $birthDate = new DateTime("$by-$bm-$bd");
-                                        $targetDate = new DateTime("$year-$month-01");
+                                        $birthDate = new \DateTime("$by-$bm-$bd");
+                                        $targetDate = new \DateTime("$year-$month-01");
                                         $interval = $birthDate->diff($targetDate);
                                         if ($interval->invert === 0) {
                                             $ageYearStr = $interval->y;
                                             $ageMonthStr = $interval->m;
                                         }
-                                    } catch (Exception $e) {}
+                                    } catch (\Throwable $e) {}
                                 }
                             }
                         }
@@ -520,15 +527,15 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
                         <td class="text-left" style="white-space: nowrap;">
                             <?= htmlspecialchars(($student['prefix'] ?? '') . ($student['first_name'] ?? '') . ' ' . ($student['last_name'] ?? '')) ?>
                         </td>
-                        <td><?= htmlspecialchars($gender) ?></td>
-                        <td><?= htmlspecialchars($ageYearStr) ?></td>
-                        <td><?= htmlspecialchars($ageMonthStr) ?></td>
-                        <td><?= htmlspecialchars($weight) ?></td>
-                        <td><?= htmlspecialchars($height) ?></td>
-                        <td><?= htmlspecialchars($weightCriteria) ?></td>
-                        <td><?= htmlspecialchars($heightCriteria) ?></td>
-                        <td><?= htmlspecialchars($wfhCriteria) ?></td>
-                        <td><?= htmlspecialchars($remark) ?></td>
+                        <td><?= $esc($gender) ?></td>
+                        <td><?= $esc($ageYearStr) ?></td>
+                        <td><?= $esc($ageMonthStr) ?></td>
+                        <td><?= $esc($weight) ?></td>
+                        <td><?= $esc($height) ?></td>
+                        <td><?= $esc($weightCriteria) ?></td>
+                        <td><?= $esc($heightCriteria) ?></td>
+                        <td><?= $esc($wfhCriteria) ?></td>
+                        <td><?= $esc($remark) ?></td>
                     </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>

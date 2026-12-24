@@ -75,7 +75,7 @@ class ThaiHolidayHelper {
      */
     public static function getHolidaysForMonth($year, $month, $customHolidays = []) {
         $holidays = [];
-        $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $month, $year);
+        $daysInMonth = (int) date('t', mktime(0, 0, 0, (int)$month, 1, (int)$year));
 
         for ($day = 1; $day <= $daysInMonth; $day++) {
             $dateStr = sprintf("%04d-%02d-%02d", $year, $month, $day);

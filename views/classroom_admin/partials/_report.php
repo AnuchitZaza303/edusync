@@ -471,15 +471,40 @@ async function generateClassroomReport(btn) {
 
         const response = await fetch('<?= BASE_URL ?>/report/export', {
             method: 'POST',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/pdf, application/json'
+            },
             body: formData
         });
 
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
         if (!response.ok) {
-            throw new Error('เกิดข้อผิดพลาดจากเซิร์ฟเวอร์ (HTTP ' + response.status + ')');
+            let errMsg = 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์ (HTTP ' + response.status + ')';
+            let errDetail = '';
+            if (contentType.includes('application/json')) {
+                try {
+                    const errJson = await response.json();
+                    if (errJson && errJson.message) errMsg = errJson.message;
+                    if (errJson && errJson.detail) errDetail = errJson.detail;
+                } catch (e) {}
+            }
+            const err = new Error(errMsg);
+            err.detail = errDetail;
+            throw err;
+        }
+
+        if (contentType.includes('application/json')) {
+            const json = await response.json();
+            const err = new Error((json && json.message) ? json.message : 'ไม่สามารถสร้างไฟล์ PDF ได้');
+            err.detail = (json && json.detail) ? json.detail : '';
+            throw err;
         }
 
         const blob = await response.blob();
-        if (blob.type !== 'application/pdf') {
+        const isPdf = contentType.includes('application/pdf') || (blob.type || '').toLowerCase().includes('pdf');
+        if (!isPdf || blob.size === 0) {
             throw new Error('ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองใหม่อีกครั้ง');
         }
 
@@ -508,7 +533,12 @@ async function generateClassroomReport(btn) {
         modalContent.classList.remove('scale-95');
     } catch (error) {
         if (typeof Swal !== 'undefined') {
-            Swal.fire('เกิดข้อผิดพลาด', error.message || 'ไม่สามารถสร้างรายงาน PDF ได้', 'error');
+            const detailText = error.detail ? ('\n\nรายละเอียด: ' + error.detail) : '';
+            Swal.fire({
+                icon: 'error',
+                title: 'เกิดข้อผิดพลาด',
+                text: (error.message || 'ไม่สามารถสร้างรายงาน PDF ได้') + detailText
+            });
         } else {
             alert(error.message);
         }

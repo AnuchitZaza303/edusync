@@ -9,8 +9,9 @@ $thaiMonths = [
     '09' => 'กันยายน', '10' => 'ตุลาคม', '11' => 'พฤศจิกายน', '12' => 'ธันวาคม'
 ];
 
-$months = array_keys($activityData);
+$months = is_array($activityData ?? null) ? array_keys($activityData) : [];
 sort($months);
+$esc = static fn($v): string => htmlspecialchars(is_scalar($v) ? (string)$v : '', ENT_QUOTES, 'UTF-8');
 
 $studentCount = count($students ?? []);
 $isLandscape = ($baseReportType !== 'growth');
@@ -193,8 +194,13 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
         <table style="border: none; width: 100%; margin: 0; padding: 0;">
             <tr>
                 <td style="border: none; text-align: center; vertical-align: middle; padding: 0;">
-                    <?php if(!empty($settings['school_logo'])): ?>
-                        <img src="<?= htmlspecialchars(BASE_PATH . '/' . ltrim($settings['school_logo'], '/')) ?>" style="height: <?= $logoHeight ?>; vertical-align: middle; margin-right: 6px;">
+                    <?php
+                    $schoolLogoPath = !empty($settings['school_logo'])
+                        ? (BASE_PATH . '/' . ltrim((string)$settings['school_logo'], '/'))
+                        : '';
+                    if ($schoolLogoPath !== '' && is_file($schoolLogoPath)):
+                    ?>
+                        <img src="<?= $esc($schoolLogoPath) ?>" style="height: <?= $logoHeight ?>; vertical-align: middle; margin-right: 6px;">
                     <?php endif; ?>
                     <span style="font-size: <?= $titleFontSize ?>; font-weight: bold; vertical-align: middle;">
                         <?= htmlspecialchars($title) ?>
@@ -240,33 +246,36 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
             $summaryColspan = 1;
         }
         
-        $holidayCache = [];
-        $openedDaysCache = [];
-        $customHolidayModel = new \App\Models\CustomHoliday();
-        foreach ($months as $ym) {
-            $parts = explode('-', $ym);
-            $y = (int)$parts[0];
-            $m = (int)$parts[1];
-            $cHol = $customHolidayModel->getHolidays($y, $m);
-            $holidays = \App\Helpers\ThaiHolidayHelper::getHolidaysForMonth($y, $m, $cHol);
-            $holidayCache[$ym] = $holidays;
-            
-            $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $m, $y);
-            $openedDays = 0;
-            for($d=1; $d<=$daysInMonth; $d++) {
-                $timestamp = mktime(0, 0, 0, $m, $d, $y);
-                $currentDateStr = date('Y-m-d', $timestamp);
-                $dayOfWeek = date('w', $timestamp);
-                $isWeekend = ($dayOfWeek == 0 || $dayOfWeek == 6);
-                
-                $outOfTerm = false;
-                if (!empty($term_start_date) && $currentDateStr < $term_start_date) $outOfTerm = true;
-                if (!empty($term_end_date) && $currentDateStr > $term_end_date) $outOfTerm = true;
+        $holidayCache = is_array($semesterHolidayCache ?? null) ? $semesterHolidayCache : [];
+        $openedDaysCache = is_array($semesterOpenedDaysCache ?? null) ? $semesterOpenedDaysCache : [];
+        if (empty($holidayCache) && !empty($months)) {
+            $customHolidayModel = new \App\Models\CustomHoliday();
+            foreach ($months as $ym) {
+                $parts = explode('-', (string)$ym);
+                if (count($parts) < 2) continue;
+                $y = (int)$parts[0];
+                $m = (int)$parts[1];
+                $cHol = $customHolidayModel->getHolidays($y, $m);
+                $holidays = \App\Helpers\ThaiHolidayHelper::getHolidaysForMonth($y, $m, $cHol);
+                $holidayCache[$ym] = $holidays;
 
-                $isLocked = $isWeekend || !empty($holidays[$d]) || $outOfTerm;
-                if (!$isLocked) $openedDays++;
+                $daysInMonth = (int) date('t', mktime(0, 0, 0, $m, 1, $y));
+                $openedDays = 0;
+                for($d=1; $d<=$daysInMonth; $d++) {
+                    $timestamp = mktime(0, 0, 0, $m, $d, $y);
+                    $currentDateStr = date('Y-m-d', $timestamp);
+                    $dayOfWeek = date('w', $timestamp);
+                    $isWeekend = ($dayOfWeek == 0 || $dayOfWeek == 6);
+
+                    $outOfTerm = false;
+                    if (!empty($term_start_date) && $currentDateStr < $term_start_date) $outOfTerm = true;
+                    if (!empty($term_end_date) && $currentDateStr > $term_end_date) $outOfTerm = true;
+
+                    $isLocked = $isWeekend || !empty($holidays[$d]) || $outOfTerm;
+                    if (!$isLocked) $openedDays++;
+                }
+                $openedDaysCache[$ym] = $openedDays;
             }
-            $openedDaysCache[$ym] = $openedDays;
         }
         ?>
         <table style="width: 100%; margin-top: 2px; font-size: <?= $fontSize ?>; table-layout: fixed; border-collapse: collapse;">
@@ -349,15 +358,16 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
                         
                         $stats = ['present' => 0, 'leave' => 0, 'sick' => 0, 'absent' => 0, 'do' => 0, 'not_do' => 0, 'total_savings' => 0];
                         
-                        $parts = explode('-', $ym);
-                        $y = (int)$parts[0];
-                        $m = (int)$parts[1];
-                        $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $m, $y);
+                        $parts = explode('-', (string)$ym);
+                        $y = (int)($parts[0] ?? date('Y'));
+                        $m = (int)($parts[1] ?? 1);
+                        $daysInMonth = (int) date('t', mktime(0, 0, 0, $m, 1, $y));
                         
                         $holidaysForMonth = $holidayCache[$ym] ?? [];
 
                         for($d=1; $d<=$daysInMonth; $d++) {
-                            $val = $monthData[$d][$sid] ?? ($monthData[$sid][$d] ?? '');
+                            $rawVal = $monthData[$d][$sid] ?? ($monthData[$sid][$d] ?? ($monthData[$sid][(string)$d] ?? ''));
+                            $val = is_scalar($rawVal) ? (string)$rawVal : '';
                             
                             $timestamp = mktime(0, 0, 0, $m, $d, $y);
                             $currentDateStr = date('Y-m-d', $timestamp);
@@ -480,8 +490,8 @@ $directorPaddingTop = $directorPaddingTop ?? '15px';
                             $weight = $data['weight'] ?? '-';
                             $height = $data['height'] ?? '-';
                         ?>
-                            <td><?= htmlspecialchars($weight) ?></td>
-                            <td><?= htmlspecialchars($height) ?></td>
+                            <td><?= $esc($weight) ?></td>
+                            <td><?= $esc($height) ?></td>
                         <?php endforeach; ?>
                     </tr>
                     <?php endforeach; ?>

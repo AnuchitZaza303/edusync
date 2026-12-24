@@ -96,8 +96,16 @@ class User
      */
     public function findById(string $id): ?array
     {
-        $result = $this->collection->findOne(['_id' => new MongoDB\BSON\ObjectId($id)]);
-        return $result ? (array) $result : null;
+        $id = trim($id);
+        if ($id === '' || !preg_match('/^[a-fA-F0-9]{24}$/', $id)) {
+            return null;
+        }
+        try {
+            $result = $this->collection->findOne(['_id' => new MongoDB\BSON\ObjectId($id)]);
+            return $result ? (array) $result : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**
