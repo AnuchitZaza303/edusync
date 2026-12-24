@@ -10,6 +10,8 @@ $appNameTh = htmlspecialchars($sysSettings['app_name_th'] ?? 'ระบบบร
 $appDesc = htmlspecialchars($sysSettings['app_description'] ?? 'ระบบบริหารจัดการสถานศึกษา');
 $appLogo = $sysSettings['app_logo'] ?? '';
 $footerText = htmlspecialchars($sysSettings['footer_text'] ?? '© ' . date('Y') . ' EduSync. All rights reserved.');
+$siteVersion = trim((string)($sysSettings['site_version'] ?? ''));
+$csrfTokenMeta = \App\Helpers\ClassroomAdminTermHelper::getCsrfToken();
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -17,6 +19,8 @@ $footerText = htmlspecialchars($sysSettings['footer_text'] ?? '© ' . date('Y') 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="<?= $appDesc ?>">
+    <meta name="csrf-token" content="<?= htmlspecialchars($csrfTokenMeta) ?>">
+    <meta name="base-url" content="<?= htmlspecialchars(BASE_URL) ?>">
     <title><?= isset($pageTitle) ? htmlspecialchars($pageTitle) . ' - ' . $appName : $appName ?></title>
 
     <!-- Google Fonts: Inter & Sarabun -->
@@ -530,9 +534,20 @@ $footerText = htmlspecialchars($sysSettings['footer_text'] ?? '© ' . date('Y') 
             <!-- ========== FOOTER ========== -->
             <footer class="mt-auto py-5 px-4 sm:px-6 lg:px-8 bg-white border-t border-gray-200">
                 <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <p class="text-sm text-gray-500">
-                        <?= $footerText ?>
-                    </p>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <p class="text-sm text-gray-500">
+                            <?= $footerText ?>
+                        </p>
+                        <?php if ($siteVersion !== ''): ?>
+                            <?php $verLabel = (stripos($siteVersion, 'v') === 0) ? $siteVersion : ('v' . $siteVersion); ?>
+                            <span id="footerVersionBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-gray-100 text-gray-600 border border-gray-200"><?= htmlspecialchars($verLabel) ?></span>
+                        <?php else: ?>
+                            <span id="footerVersionBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-gray-100 text-gray-600 border border-gray-200">v1.0</span>
+                        <?php endif; ?>
+                        <?php if (\App\Middleware\Auth::isAdmin()): ?>
+                            <button type="button" id="footerUpdatePill" class="hidden inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"></button>
+                        <?php endif; ?>
+                    </div>
                     <div class="flex items-center gap-4 text-sm text-gray-500">
                         <a href="#" class="hover:text-primary transition-colors">นโยบายความเป็นส่วนตัว</a>
                         <span class="text-gray-300">|</span>
@@ -554,5 +569,8 @@ $footerText = htmlspecialchars($sysSettings['footer_text'] ?? '© ' . date('Y') 
 
     <!-- Custom JS -->
     <script src="<?= BASE_URL ?>/assets/js/app.js?v=<?= time() ?>"></script>
+    <?php if (\App\Middleware\Auth::isAdmin()): ?>
+    <script src="<?= BASE_URL ?>/assets/js/admin_update_notifier.js?v=<?= @filemtime(BASE_PATH . '/assets/js/admin_update_notifier.js') ?: time() ?>"></script>
+    <?php endif; ?>
 </body>
 </html>

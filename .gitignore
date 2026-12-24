@@ -6,9 +6,12 @@
 # Dependencies
 /vendor/
 
-# Logs & Temp files
+# Logs, Backups, Runtime Data & Temp files
 php_errors.log
 *.log
+/backups/
+/data/
+/updates/
 /tmp/*
 !/tmp/.gitkeep
 

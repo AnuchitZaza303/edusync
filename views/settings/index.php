@@ -48,6 +48,9 @@
                 <button type="button" class="hs-tab-active:bg-indigo-600 hs-tab-active:text-white hs-tab-active:shadow-md hs-tab-active:border-transparent w-full text-left py-3.5 px-5 inline-flex items-center gap-x-3 bg-white border border-gray-100 text-sm font-bold rounded-2xl text-gray-500 hover:bg-gray-50 hover:text-indigo-600 transition-all duration-200" id="tabs-with-underline-item-4" data-hs-tab="#tabs-with-underline-4" aria-controls="tabs-with-underline-4" role="tab">
                     <i class="fas fa-calendar-alt w-5 text-center"></i> วันหยุดพิเศษ
                 </button>
+                <button type="button" class="hs-tab-active:bg-indigo-600 hs-tab-active:text-white hs-tab-active:shadow-md hs-tab-active:border-transparent w-full text-left py-3.5 px-5 inline-flex items-center gap-x-3 bg-white border border-gray-100 text-sm font-bold rounded-2xl text-gray-500 hover:bg-gray-50 hover:text-indigo-600 transition-all duration-200" id="tabs-with-underline-item-5" data-hs-tab="#tabs-with-underline-5" aria-controls="tabs-with-underline-5" role="tab">
+                    <i class="fas fa-cloud-arrow-down w-5 text-center"></i> อัปเดตระบบ
+                </button>
             </nav>
         </div>
 
@@ -391,6 +394,9 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Tab 5: System Update -->
+            <?php require __DIR__ . '/_tab_system_update.php'; ?>
         </div>
     </div>
 </div>
@@ -443,6 +449,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (activeTab === 'general') targetButton = document.getElementById('tabs-with-underline-item-1');
         else if (activeTab === 'school') targetButton = document.getElementById('tabs-with-underline-item-2');
         else if (activeTab === 'holidays') targetButton = document.getElementById('tabs-with-underline-item-4');
+        else if (activeTab === 'updates') targetButton = document.getElementById('tabs-with-underline-item-5');
         
         if (targetButton) activateTab(targetButton);
     }

@@ -84,6 +84,7 @@ if (!defined('BASE_URL')) {
 require_once BASE_PATH . '/vendor/autoload.php';
 
 use App\Models\SystemSetting;
+use App\Models\SystemUpdater;
 use App\Core\Router;
 
 // รับ URL ที่ผู้ใช้กรอกเข้ามา
@@ -97,6 +98,26 @@ if (isset($_GET['url']) && $_GET['url'] !== '') {
     }
     $requestUri = preg_replace('#^/index\.php#', '', $requestUri);
     $url = trim($requestUri, '/');
+}
+
+// ตรวจสอบ Maintenance Mode ขณะกำลังอัปเดต/ย้อนกลับไฟล์ระบบ (ยกเว้น endpoint อัปเดตเองเพื่อให้ติดตามความคืบหน้าได้)
+if (strpos($url, 'settings/update-') !== 0) {
+    $maintInfo = SystemUpdater::getActiveMaintenanceInfo(BASE_PATH);
+    if ($maintInfo !== null) {
+        http_response_code(503);
+        header('Retry-After: 10');
+        $mMsg = htmlspecialchars((string)($maintInfo['message'] ?? 'ระบบกำลังอัปเดต กรุณารอสักครู่...'));
+        echo '<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">'
+            . '<meta http-equiv="refresh" content="5"><title>กำลังอัปเดตระบบ - EduSync</title>'
+            . '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f0f4f8;font-family:system-ui,-apple-system,sans-serif;color:#1e293b;padding:24px;}'
+            . '.card{max-width:440px;width:100%;background:#fff;border-radius:20px;padding:32px;text-align:center;box-shadow:0 12px 35px rgba(15,23,42,.08);border:1px solid #e2e8f0;}'
+            . '.spin{width:42px;height:42px;border:4px solid #dbeafe;border-top-color:#2563eb;border-radius:50%;margin:0 auto 16px;animation:s 0.9s linear infinite;}'
+            . '@keyframes s{to{transform:rotate(360deg)}}</style></head><body><div class="card"><div class="spin"></div>'
+            . '<h1 style="margin:0 0 8px;font-size:20px;">กำลังปรับปรุงระบบชั่วคราว</h1>'
+            . '<p style="margin:0;color:#64748b;font-size:14px;">' . $mMsg . '</p>'
+            . '<p style="margin:14px 0 0;color:#94a3b8;font-size:12px;">หน้านี้จะรีเฟรชอัตโนมัติใน 5 วินาที...</p></div></body></html>';
+        exit;
+    }
 }
 
 // โหลดการตั้งค่าระบบเพื่อเก็บไว้ใน Cache ชั่วคราว

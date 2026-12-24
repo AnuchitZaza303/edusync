@@ -39,16 +39,46 @@ $redirectClassroomAdminTab = function(string $tab) {
 switch ($page) {
     case 'settings':
         $controller = new SettingsController();
-        if ($action === 'update-general') {
-            $controller->updateGeneral();
-        } elseif ($action === 'update-school-info') {
-            $controller->updateSchoolInfo();
-        } elseif ($action === 'add-holiday') {
-            $controller->addHoliday();
-        } elseif ($action === 'remove-holiday') {
-            $controller->removeHoliday();
-        } else {
-            $controller->index();
+        switch ($action) {
+            case 'update-general':
+                $controller->updateGeneral();
+                break;
+            case 'update-school-info':
+                $controller->updateSchoolInfo();
+                break;
+            case 'add-holiday':
+                $controller->addHoliday();
+                break;
+            case 'remove-holiday':
+                $controller->removeHoliday();
+                break;
+            case 'update-status':
+                $controller->ajaxSystemUpdateStatus();
+                break;
+            case 'update-notify':
+                $controller->ajaxSystemUpdateNotify();
+                break;
+            case 'update-check':
+                $controller->ajaxSystemUpdateCheck();
+                break;
+            case 'update-progress':
+                $controller->ajaxSystemUpdateProgress();
+                break;
+            case 'update-save-config':
+                $controller->ajaxSystemUpdateSaveConfig();
+                break;
+            case 'update-apply':
+                $controller->ajaxSystemUpdateApply();
+                break;
+            case 'update-rollback':
+                $controller->ajaxSystemUpdateRollback();
+                break;
+            case 'update-delete-snapshot':
+                $controller->ajaxSystemUpdateDeleteSnapshot();
+                break;
+            default:
+                $controller->index();
+                break;
         }
         break;
 

@@ -15,24 +15,47 @@ use App\Models\Toothbrush;
 use App\Models\Growth;
 use App\Models\AcademicYear;
 use App\Models\SystemSetting;
+use App\Models\SystemUpdater;
 use App\Models\CustomHoliday;
 use App\Models\User;
 use App\Helpers\ThaiHolidayHelper;
+use App\Helpers\ClassroomAdminTermHelper;
 use App\Middleware\Auth;
 
 
 class SettingsController
 {
+    private function isUpdateAjaxRequest(): bool
+    {
+        $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
+        $url = (string)($_GET['url'] ?? '');
+        return (bool)preg_match('#settings/update-(status|notify|check|progress|save-config|apply|rollback|delete-snapshot)#', $uri . ' ' . $url);
+    }
+
     public function __construct()
     {
         // ต้อง Login ก่อนถึงจะเข้าได้
         if (!Auth::isLoggedIn()) {
+            if ($this->isUpdateAjaxRequest()) {
+                header('Content-Type: application/json; charset=utf-8');
+                header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+                http_response_code(401);
+                echo json_encode(['status' => false, 'message' => 'กรุณาเข้าสู่ระบบก่อน'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             header('Location: ' . BASE_URL . '/login');
             exit;
         }
 
         // เฉพาะ Admin เท่านั้นที่เข้าถึงหน้านี้ได้
         if (!Auth::isAdmin()) {
+            if ($this->isUpdateAjaxRequest()) {
+                header('Content-Type: application/json; charset=utf-8');
+                header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+                http_response_code(403);
+                echo json_encode(['status' => false, 'message' => 'เฉพาะผู้ดูแลระบบเท่านั้น'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             header('Location: ' . BASE_URL . '/');
             exit;
         }
@@ -46,6 +69,8 @@ class SettingsController
         // Get holidays for the current year
         $year = (int)date('Y');
         $customHolidays = $customHolidayModel->getHolidays($year);
+
+        $systemUpdateData = (new SystemUpdater())->getOverviewData();
         
         $pageTitle = 'ตั้งค่าระบบ';
         $content = BASE_PATH . '/views/settings/index.php';
@@ -241,6 +266,166 @@ class SettingsController
         }
 
         header('Location: ' . BASE_URL . '/settings?tab=holidays');
+        exit;
+    }
+
+    // ============================================================
+    // ระบบตรวจสอบและอัปเดตระบบจาก GitHub (Admin Only)
+    // ============================================================
+
+    private function guardSystemUpdateRequest(bool $requirePost = false): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+
+        if (!Auth::isAdmin()) {
+            http_response_code(403);
+            echo json_encode(['status' => false, 'message' => 'เฉพาะผู้ดูแลระบบเท่านั้น'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($requirePost) {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['status' => false, 'message' => 'รองรับเฉพาะคำขอแบบ POST เท่านั้น'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? null);
+            if (!ClassroomAdminTermHelper::verifyCsrfToken(is_string($token) ? $token : null)) {
+                http_response_code(403);
+                echo json_encode(['status' => false, 'message' => 'เซสชันหมดอายุหรือไม่ถูกต้อง กรุณารีเฟรชหน้าเว็บแล้วลองใหม่'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+        }
+    }
+
+    public function ajaxSystemUpdateStatus(): void
+    {
+        $this->guardSystemUpdateRequest(false);
+        $updater = new SystemUpdater();
+        echo json_encode([
+            'status' => true,
+            'data'   => $updater->getOverviewData(),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public function ajaxSystemUpdateNotify(): void
+    {
+        $this->guardSystemUpdateRequest(false);
+        $updater = new SystemUpdater();
+        $force   = !empty($_GET['force']) && $_GET['force'] !== '0';
+        $res     = $updater->checkForUpdatesNotification($force);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public function ajaxSystemUpdateCheck(): void
+    {
+        $this->guardSystemUpdateRequest(false);
+        $updater = new SystemUpdater();
+        $updater->clearCheckCache();
+        $ref = isset($_GET['ref']) ? trim((string)$_GET['ref']) : null;
+        $res = $updater->checkForUpdates($ref);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public function ajaxSystemUpdateProgress(): void
+    {
+        $this->guardSystemUpdateRequest(false);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        $updater = new SystemUpdater();
+        $jobId   = trim((string)($_GET['job_id'] ?? ''));
+        $res     = $updater->getProgress($jobId);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public function ajaxSystemUpdateSaveConfig(): void
+    {
+        $this->guardSystemUpdateRequest(true);
+        $updater = new SystemUpdater();
+        $res     = $updater->saveConfig($_POST);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public function ajaxSystemUpdateApply(): void
+    {
+        $this->guardSystemUpdateRequest(true);
+        $updater = new SystemUpdater();
+        $ref     = isset($_POST['ref']) ? trim((string)$_POST['ref']) : null;
+        $jobId   = isset($_POST['job_id']) ? trim((string)$_POST['job_id']) : null;
+        $user    = Auth::user();
+        $actor   = trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? ''));
+        if ($actor === '') {
+            $actor = (string)($user['username'] ?? 'Admin');
+        }
+
+        // ปลดล็อก Session ก่อนเริ่มดาวน์โหลด/ติดตั้ง เพื่อให้ endpoint update-progress อ่าน % พร้อมกันแบบเรียลไทม์
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
+        try {
+            $res = $updater->applyUpdate($ref, $actor, $jobId);
+        } catch (\Throwable $e) {
+            error_log('SystemUpdater applyUpdate error: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode([
+                'status'  => false,
+                'message' => 'เกิดข้อผิดพลาดระหว่างอัปเดตระบบ กรุณาตรวจสอบ php_errors.log',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public function ajaxSystemUpdateRollback(): void
+    {
+        $this->guardSystemUpdateRequest(true);
+        $updater    = new SystemUpdater();
+        $snapshotId = trim((string)($_POST['snapshot_id'] ?? ''));
+        $jobId      = isset($_POST['job_id']) ? trim((string)$_POST['job_id']) : null;
+        $user       = Auth::user();
+        $actor      = trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? ''));
+        if ($actor === '') {
+            $actor = (string)($user['username'] ?? 'Admin');
+        }
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
+        try {
+            $res = $updater->rollbackSnapshot($snapshotId, $actor, $jobId);
+        } catch (\Throwable $e) {
+            error_log('SystemUpdater rollback error: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode([
+                'status'  => false,
+                'message' => 'เกิดข้อผิดพลาดระหว่างย้อนกลับระบบ กรุณาตรวจสอบ php_errors.log',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public function ajaxSystemUpdateDeleteSnapshot(): void
+    {
+        $this->guardSystemUpdateRequest(true);
+        $updater    = new SystemUpdater();
+        $snapshotId = trim((string)($_POST['snapshot_id'] ?? ''));
+        $res        = $updater->deleteSnapshot($snapshotId);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
 }

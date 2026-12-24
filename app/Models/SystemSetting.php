@@ -78,6 +78,26 @@ class SystemSetting
     }
 
     /**
+     * อัปเดตการตั้งค่าทีละคีย์ (เช่น ระบบอัปเดต, เวอร์ชัน)
+     */
+    public static function updateSetting(string $key, $value): bool
+    {
+        $collection = self::getCollection();
+        $result = $collection->updateOne(
+            ['_id' => 'general'],
+            [
+                '$set' => [
+                    $key         => $value,
+                    'updated_at' => new MongoDB\BSON\UTCDateTime(),
+                ]
+            ],
+            ['upsert' => true]
+        );
+        self::$isLoaded = false;
+        return $result->isAcknowledged();
+    }
+
+    /**
      * อัปเดตการตั้งค่าระบบ
      */
     public static function updateGeneral(array $data): bool

@@ -126,6 +126,13 @@ flowchart TD
 - ตั้งค่าชื่อแอปพลิเคชัน คำอธิบาย โลโก้ และข้อความ Footer
 - ตั้งค่าข้อมูลโรงเรียน (ชื่อโรงเรียน ตำบล อำเภอ จังหวัด สังกัด โลโก้โรงเรียน ชื่อและตำแหน่งผู้อำนวยการ/รักษาการ หัวหน้างานอนามัย หัวหน้าฝ่ายวิชาการ และวันที่อนุมัติ)
 - จัดการ **วันหยุดพิเศษของโรงเรียน (Custom Holidays)** ซึ่งเชื่อมโยงเข้าตารางธุรการชั้นเรียนและรายงาน PDF อัตโนมัติ
+- **ระบบตรวจสอบและอัปเดตระบบอัตโนมัติจาก GitHub (`/settings?tab=updates`):**
+  - แยก 2 หน้าย่อยชัดเจน (**ตรวจสอบ & อัปเดตระบบ** และ **ตั้งค่า GitHub**)
+  - แจ้งเตือนเฉพาะ Admin ที่มุมขวาบนทุกหน้าเมื่อมี Commit ใหม่บน GitHub (พร้อมปุ่ม "อัปเดตเลย" / "รอก่อน" 4 ชม. และแถบสถานะบน Footer)
+  - วิเคราะห์ Commit และไฟล์ที่เปลี่ยนเป็น **สรุปภาษาไทยแยกตามโมดูลของ EduSync** ก่อนยืนยันอัปเดต
+  - **1-Click Update** พร้อมแถบความคืบหน้าเรียลไทม์ 7 ขั้นตอน, สำรองไฟล์เดิมอัตโนมัติ (Selective Snapshot ZIP), **Protected Path Shield** ป้องกัน `.env`, `.htaccess`, `assets/uploads/`, `vendor/`, `backups/`, `data/`, ล้าง OPcache, ซิงค์ MongoDB Indexes และอัปเดตเลขเวอร์ชันอัตโนมัติ
+  - **1-Click Rollback** ย้อนกลับไปยัง Snapshot ก่อนหน้าได้ทันทีพร้อมประวัติการอัปเดต/ย้อนกลับ
+  - รองรับทั้ง Public และ Private Repository โดยเข้ารหัส GitHub PAT ด้วย **AES-256-GCM** ก่อนบันทึก
 
 ---
 
@@ -393,7 +400,8 @@ db.users.updateOne(
 | `/savings/{load\|save}` | AJAX โหลด/บันทึกการออมเงิน | ครูประจำชั้นของห้อง / `admin` |
 | `/report/export` | สร้างและส่งออกรายงาน PDF รายเดือน/รายภาคเรียน | ครูประจำชั้นของห้อง / `admin` |
 | `/pp5?tab={tab}` | ระบบ ปพ.5 (6 แท็บ + พิมพ์ PDF/Excel) | ครูประจำชั้น / `admin` |
-| `/settings` | ตั้งค่าระบบ ข้อมูลโรงเรียน และวันหยุดพิเศษ | `admin` |
+| `/settings` | ตั้งค่าระบบ ข้อมูลโรงเรียน วันหยุดพิเศษ และอัปเดตระบบจาก GitHub (`?tab=updates`) | `admin` |
+| `/settings/update-*` | API ระบบอัปเดต (`update-status`, `update-notify`, `update-check`, `update-progress`, `update-save-config`, `update-apply`, `update-rollback`, `update-delete-snapshot`) | `admin` |
 
 ---
 
