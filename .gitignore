@@ -1,0 +1,26 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+/vendor/
+
+# Logs & Temp files
+php_errors.log
+*.log
+/tmp/*
+!/tmp/.gitkeep
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Temporary test files
+/test.xlsx
+/downloaded_cover.xlsx
+/test_downloaded_cover.xlsx
+/test_excel.php
+/test_excel_export.php

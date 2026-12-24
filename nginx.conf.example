@@ -1,0 +1,72 @@
+# ==============================================================
+# EduSync - Nginx Configuration Reference / Example
+# ==============================================================
+
+# Option 1: Standalone / Virtual Host (Root Domain or Dedicated Port)
+# เช่น เข้าผ่าน http://localhost:8092 หรือ http://edusync.example.com
+server {
+    listen       8092;
+    # listen     80;
+    # server_name edusync.example.com;
+
+    root   /Users/anuchit/Projects/EduSync;
+    index  index.php index.html;
+
+    client_max_body_size 64M;
+
+    # URL Rewrite สำหรับ MVC Routing
+    location / {
+        try_files $uri $uri/ /index.php?url=$uri&$query_string;
+    }
+
+    # PHP-FPM FastCGI Handler
+    location ~ \.php$ {
+        try_files $uri =404;
+        fastcgi_pass 127.0.0.1:9000;
+        fastcgi_index index.php;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_read_timeout 300;
+    }
+
+    # Static Assets Caching
+    location ~* \.(jpg|jpeg|png|gif|svg|ico|css|js|woff|woff2|ttf|eot|webp|map|json)$ {
+        expires 30d;
+        access_log off;
+    }
+
+    # ป้องกันการเข้าถึงไฟล์ Sensitive และ Hidden Files
+    location ~ /\.(ht|git|env) {
+        deny all;
+    }
+
+    location ~ /(composer\.(json|lock)|php_errors\.log) {
+        deny all;
+    }
+}
+
+# --------------------------------------------------------------
+# Option 2: Subpath / Subdirectory (เช่น http://localhost/EduSync/)
+# ใส่ใน Server Block หลักของ Nginx (เช่น พอร์ต 80 / 8080)
+# --------------------------------------------------------------
+# location = /EduSync {
+#     return 301 /EduSync/;
+# }
+#
+# location ^~ /EduSync/ {
+#     alias /Users/anuchit/Projects/EduSync/;
+#     index index.php index.html;
+#     try_files $uri $uri/ @edusync_rewrite;
+#
+#     location ~ \.php$ {
+#         fastcgi_pass 127.0.0.1:9000;
+#         fastcgi_index index.php;
+#         include fastcgi_params;
+#         fastcgi_param SCRIPT_FILENAME $request_filename;
+#         fastcgi_read_timeout 300;
+#     }
+# }
+#
+# location @edusync_rewrite {
+#     rewrite ^/EduSync/(.*)$ /EduSync/index.php?url=$1 last;
+# }
