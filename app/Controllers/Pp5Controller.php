@@ -344,7 +344,7 @@ class Pp5Controller
         $mParts = explode('-', $attendanceSelectedMonth);
         $attYear = (int)($mParts[0] ?? date('Y'));
         $attMonth = (int)($mParts[1] ?? date('m'));
-        $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $attMonth, $attYear);
+        $daysInMonth = (int) date('t', mktime(0, 0, 0, $attMonth, 1, $attYear));
 
         // ดึงวันหยุดราชการและวันหยุดโรงเรียน
         $customHolidays = $this->customHolidayModel->getHolidays($attYear, $attMonth);
@@ -482,7 +482,7 @@ class Pp5Controller
             $ym = $mInfo['year_month'];
             $y = $mInfo['year'];
             $m = $mInfo['month'];
-            $dim = cal_days_in_month(CAL_GREGORIAN, $m, $y);
+            $dim = (int) date('t', mktime(0, 0, 0, (int)$m, 1, (int)$y));
             $cHol = $this->customHolidayModel->getHolidays($y, $m);
             $mHol = ThaiHolidayHelper::getHolidaysForMonth($y, $m, $cHol);
             
@@ -1158,7 +1158,7 @@ class Pp5Controller
                     $ym = $mInfo['year_month'];
                     $y = $mInfo['year'];
                     $m = $mInfo['month'];
-                    $dim = cal_days_in_month(CAL_GREGORIAN, $m, $y);
+                    $dim = (int) date('t', mktime(0, 0, 0, (int)$m, 1, (int)$y));
                     $cHol = $this->customHolidayModel->getHolidays($y, $m);
                     $mHol = ThaiHolidayHelper::getHolidaysForMonth($y, $m, $cHol);
                     

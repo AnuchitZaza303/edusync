@@ -72,6 +72,7 @@ class StudentController
             // อ่านหัวตาราง
             $headers = fgetcsv($handle, 10000, ",");
             if ($headers === false) {
+                fclose($handle);
                 $_SESSION['error'] = 'รูปแบบไฟล์ CSV ไม่ถูกต้อง';
                 header('Location: ' . BASE_URL . '/student');
                 exit;
@@ -106,8 +107,9 @@ class StudentController
                 try {
                     $this->studentModel->insertMany($documents);
                     $_SESSION['success'] = 'นำเข้าข้อมูลนักเรียนสำเร็จ ' . count($documents) . ' รายการ';
-                } catch (Exception $e) {
-                    $_SESSION['error'] = 'เกิดข้อผิดพลาดในการบันทึกข้อมูล: ' . $e->getMessage();
+                } catch (\Throwable $e) {
+                    error_log('StudentController::importCsv error: ' . $e->getMessage());
+                    $_SESSION['error'] = 'เกิดข้อผิดพลาดในการบันทึกข้อมูลนักเรียน';
                 }
             } else {
                 $_SESSION['error'] = 'ไม่พบข้อมูลในไฟล์ หรือรูปแบบไม่ถูกต้อง';
@@ -147,8 +149,9 @@ class StudentController
                 }
 
                 $_SESSION['success'] = "เลื่อนชั้นนักเรียนสำเร็จแล้ว (อัปเดตข้อมูล $count รายการ)";
-            } catch (Exception $e) {
-                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการเลื่อนชั้น: ' . $e->getMessage();
+            } catch (\Throwable $e) {
+                error_log('StudentController::promote error: ' . $e->getMessage());
+                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการเลื่อนชั้นนักเรียน';
             }
         }
         header('Location: ' . BASE_URL . '/student');
@@ -164,7 +167,8 @@ class StudentController
             try {
                 $this->studentModel->deleteAll();
                 $_SESSION['success'] = 'ล้างข้อมูลนักเรียนทั้งหมดเรียบร้อยแล้ว';
-            } catch (Exception $e) {
+            } catch (\Throwable $e) {
+                error_log('StudentController::clearAll error: ' . $e->getMessage());
                 $_SESSION['error'] = 'เกิดข้อผิดพลาดในการลบข้อมูล';
             }
         }
@@ -181,7 +185,8 @@ class StudentController
             try {
                 $this->studentModel->delete($_POST['id']);
                 $_SESSION['success'] = 'ลบข้อมูลนักเรียนเรียบร้อยแล้ว';
-            } catch (Exception $e) {
+            } catch (\Throwable $e) {
+                error_log('StudentController::delete error: ' . $e->getMessage());
                 $_SESSION['error'] = 'เกิดข้อผิดพลาดในการลบข้อมูล';
             }
         }
@@ -208,17 +213,24 @@ class StudentController
                     'class' => $_POST['class'] ?? ''
                 ];
 
-                // อัปเดตข้อมูลอื่นๆ ที่ถูกส่งมาจาก dynamic fields
+                // อัปเดตข้อมูลอื่นๆ ที่ถูกส่งมาจาก dynamic fields (ป้องกัน MongoDB operator/dot injection)
                 if (isset($_POST['raw_data']) && is_array($_POST['raw_data'])) {
                     foreach ($_POST['raw_data'] as $key => $val) {
-                        $updateData["raw_data.{$key}"] = $val;
+                        $cleanKey = trim((string)$key);
+                        if ($cleanKey === '' || str_contains($cleanKey, '.') || str_contains($cleanKey, '$') || str_contains($cleanKey, "\0")) {
+                            continue;
+                        }
+                        if (is_scalar($val) || $val === null) {
+                            $updateData["raw_data.{$cleanKey}"] = (string)($val ?? '');
+                        }
                     }
                 }
 
                 $this->studentModel->update($id, $updateData);
                 $_SESSION['success'] = 'อัปเดตข้อมูลนักเรียนเรียบร้อยแล้ว';
-            } catch (Exception $e) {
-                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการอัปเดตข้อมูล: ' . $e->getMessage();
+            } catch (\Throwable $e) {
+                error_log('StudentController::update error: ' . $e->getMessage());
+                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการอัปเดตข้อมูลนักเรียน';
             }
         }
         header('Location: ' . BASE_URL . '/student');

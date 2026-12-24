@@ -44,15 +44,24 @@ class Student
         return $this->collection->insertOne($data);
     }
 
+    private function parseObjectId(string $id): MongoDB\BSON\ObjectId
+    {
+        $id = trim($id);
+        if (!preg_match('/^[a-fA-F0-9]{24}$/', $id)) {
+            throw new \InvalidArgumentException('รหัสอ้างอิงนักเรียนไม่ถูกต้อง');
+        }
+        return new MongoDB\BSON\ObjectId($id);
+    }
+
     /**
      * ค้นหานักเรียนจาก MongoDB ObjectId
      */
     public function findById(string $id): ?array
     {
         try {
-            $doc = $this->collection->findOne(['_id' => new MongoDB\BSON\ObjectId($id)]);
+            $doc = $this->collection->findOne(['_id' => $this->parseObjectId($id)]);
             return $doc ? (array) $doc : null;
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             return null;
         }
     }
@@ -144,7 +153,7 @@ class Student
     public function delete(string $id)
     {
         return $this->collection->deleteOne([
-            '_id' => new MongoDB\BSON\ObjectId($id)
+            '_id' => $this->parseObjectId($id)
         ]);
     }
 
@@ -162,7 +171,7 @@ class Student
     public function update(string $id, array $data)
     {
         return $this->collection->updateOne(
-            ['_id' => new MongoDB\BSON\ObjectId($id)],
+            ['_id' => $this->parseObjectId($id)],
             ['$set' => $data]
         );
     }

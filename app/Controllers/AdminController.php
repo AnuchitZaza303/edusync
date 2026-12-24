@@ -111,8 +111,9 @@ class AdminController
             } else {
                 echo json_encode(['success' => false, 'message' => 'ไม่พบผู้ใช้ที่ต้องการลบ']);
             }
-        } catch (Exception $e) {
-            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาด: ' . $e->getMessage()]);
+        } catch (\Throwable $e) {
+            error_log('AdminController::deleteUser error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาดในการลบผู้ใช้']);
         }
     }
 
@@ -164,8 +165,9 @@ class AdminController
             } else {
                 echo json_encode(['success' => false, 'message' => 'ไม่มีการเปลี่ยนแปลง']);
             }
-        } catch (Exception $e) {
-            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาด: ' . $e->getMessage()]);
+        } catch (\Throwable $e) {
+            error_log('AdminController::updateRole error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาดในการเปลี่ยนสิทธิ์ผู้ใช้']);
         }
     }
 
@@ -190,8 +192,9 @@ class AdminController
             } else {
                 echo json_encode(['success' => false, 'message' => 'ไม่มีการเปลี่ยนแปลง (ผู้ใช้อาจได้รับการอนุมัติไปแล้ว)']);
             }
-        } catch (Exception $e) {
-            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาด: ' . $e->getMessage()]);
+        } catch (\Throwable $e) {
+            error_log('AdminController::approveUser error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาดในการอนุมัติผู้ใช้']);
         }
     }
 }

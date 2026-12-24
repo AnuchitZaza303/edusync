@@ -77,6 +77,65 @@ class SettingsController
         require BASE_PATH . '/views/layouts/main.php';
     }
 
+    /**
+     * ตรวจสอบและบันทึกไฟล์รูปโลโก้อย่างปลอดภัย (ตรวจ MIME จริงด้วย finfo + บังคับนามสกุลตาม MIME)
+     *
+     * @return array{ok: bool, path?: string, error?: string}
+     */
+    private function handleSafeLogoUpload(array $file, string $prefix): array
+    {
+        $maxSize = 2 * 1024 * 1024; // 2MB
+        if (!isset($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+            return ['ok' => false, 'error' => 'ไม่พบไฟล์อัปโหลดที่ถูกต้อง'];
+        }
+        if (($file['size'] ?? 0) <= 0 || ($file['size'] ?? 0) > $maxSize) {
+            return ['ok' => false, 'error' => 'ขนาดไฟล์ต้องไม่เกิน 2MB'];
+        }
+
+        // ตรวจ MIME จริงจากเนื้อหาไฟล์ (ไม่เชื่อ header ที่ browser ส่งมา)
+        $detectedMime = '';
+        if (function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $detectedMime = (string)@finfo_file($finfo, $file['tmp_name']);
+                @finfo_close($finfo);
+            }
+        } elseif (function_exists('mime_content_type')) {
+            $detectedMime = (string)@mime_content_type($file['tmp_name']);
+        }
+
+        $mimeToExt = [
+            'image/png'  => 'png',
+            'image/jpeg' => 'jpg',
+            'image/webp' => 'webp',
+        ];
+
+        if (!isset($mimeToExt[$detectedMime])) {
+            return ['ok' => false, 'error' => 'ไฟล์ไม่ถูกต้อง รองรับเฉพาะไฟล์รูปภาพ PNG, JPG หรือ WEBP ไม่เกิน 2MB'];
+        }
+
+        // ยืนยันซ้ำด้วย getimagesize เพื่อป้องกันไฟล์ปลอมหัว MIME
+        if (@getimagesize($file['tmp_name']) === false) {
+            return ['ok' => false, 'error' => 'ไฟล์ที่อัปโหลดไม่ใช่รูปภาพที่สมบูรณ์'];
+        }
+
+        $uploadDir = BASE_PATH . '/assets/uploads/';
+        if (!is_dir($uploadDir) && !@mkdir($uploadDir, 0755, true)) {
+            return ['ok' => false, 'error' => 'ไม่สามารถสร้างโฟลเดอร์สำหรับเก็บรูปภาพได้'];
+        }
+
+        $safeExt = $mimeToExt[$detectedMime];
+        $filename = $prefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $safeExt;
+        $targetPath = $uploadDir . $filename;
+
+        if (!move_uploaded_file($file['tmp_name'], $targetPath)) {
+            return ['ok' => false, 'error' => 'ไม่สามารถย้ายไฟล์ที่อัปโหลดไปยังโฟลเดอร์ปลายทางได้'];
+        }
+        @chmod($targetPath, 0644);
+
+        return ['ok' => true, 'path' => '/assets/uploads/' . $filename];
+    }
+
     public function updateGeneral(): void
     {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -91,45 +150,18 @@ class SettingsController
             'footer_text' => trim($_POST['footer_text'] ?? '')
         ];
 
-        // Handle File Upload for Logo
+        // Handle File Upload for Logo (ตรวจ MIME จริง + นามสกุลปลอดภัย)
         if (isset($_FILES['app_logo']) && $_FILES['app_logo']['error'] === UPLOAD_ERR_OK) {
-            $allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/svg+xml', 'image/webp'];
-            $maxSize = 2 * 1024 * 1024; // 2MB
-            
-            $fileType = $_FILES['app_logo']['type'];
-            // Fallback for some browsers not sending correct MIME
-            if (empty($fileType)) {
-                $ext = strtolower(pathinfo($_FILES['app_logo']['name'], PATHINFO_EXTENSION));
-                $mimeTypes = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'svg' => 'image/svg+xml', 'webp' => 'image/webp'];
-                $fileType = $mimeTypes[$ext] ?? '';
-            }
-
-            if (in_array($fileType, $allowedTypes) && $_FILES['app_logo']['size'] <= $maxSize) {
-                $uploadDir = BASE_PATH . '/assets/uploads/';
-                if (!is_dir($uploadDir)) {
-                    mkdir($uploadDir, 0777, true);
-                }
-                // Ensure writable
-                chmod($uploadDir, 0777);
-
-                $ext = pathinfo($_FILES['app_logo']['name'], PATHINFO_EXTENSION);
-                $filename = 'logo_' . time() . '.' . $ext;
-                $targetPath = $uploadDir . $filename;
-
-                if (move_uploaded_file($_FILES['app_logo']['tmp_name'], $targetPath)) {
-                    $data['app_logo'] = '/assets/uploads/' . $filename;
-                } else {
-                    $_SESSION['error'] = 'ไม่สามารถย้ายไฟล์ที่อัปโหลดไปยังโฟลเดอร์ปลายทางได้ (Permission denied?)';
-                    header('Location: ' . BASE_URL . '/settings?tab=general');
-                    exit;
-                }
+            $upload = $this->handleSafeLogoUpload($_FILES['app_logo'], 'logo');
+            if ($upload['ok']) {
+                $data['app_logo'] = $upload['path'];
             } else {
-                $_SESSION['error'] = 'ไฟล์ไม่ถูกต้อง: ประเภทไฟล์ (' . $fileType . '), ขนาด (' . round($_FILES['app_logo']['size']/1024) . ' KB). รองรับเฉพาะ PNG, JPG, SVG ไม่เกิน 2MB';
+                $_SESSION['error'] = $upload['error'];
                 header('Location: ' . BASE_URL . '/settings?tab=general');
                 exit;
             }
         } elseif (isset($_FILES['app_logo']) && $_FILES['app_logo']['error'] !== UPLOAD_ERR_NO_FILE) {
-            $_SESSION['error'] = 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์ (Error Code: ' . $_FILES['app_logo']['error'] . ')';
+            $_SESSION['error'] = 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์ (Error Code: ' . (int)$_FILES['app_logo']['error'] . ')';
             header('Location: ' . BASE_URL . '/settings?tab=general');
             exit;
         }
@@ -168,38 +200,13 @@ class SettingsController
             'approved_date' => trim($_POST['approved_date'] ?? '')
         ];
 
-        // Handle File Upload for School Logo
+        // Handle File Upload for School Logo (ตรวจ MIME จริง + นามสกุลปลอดภัย)
         if (isset($_FILES['school_logo']) && $_FILES['school_logo']['error'] === UPLOAD_ERR_OK) {
-            $allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/svg+xml', 'image/webp'];
-            $maxSize = 2 * 1024 * 1024; // 2MB
-            
-            $fileType = $_FILES['school_logo']['type'];
-            if (empty($fileType)) {
-                $ext = strtolower(pathinfo($_FILES['school_logo']['name'], PATHINFO_EXTENSION));
-                $mimeTypes = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'svg' => 'image/svg+xml', 'webp' => 'image/webp'];
-                $fileType = $mimeTypes[$ext] ?? '';
-            }
-
-            if (in_array($fileType, $allowedTypes) && $_FILES['school_logo']['size'] <= $maxSize) {
-                $uploadDir = BASE_PATH . '/assets/uploads/';
-                if (!is_dir($uploadDir)) {
-                    mkdir($uploadDir, 0777, true);
-                }
-                chmod($uploadDir, 0777);
-
-                $ext = pathinfo($_FILES['school_logo']['name'], PATHINFO_EXTENSION);
-                $filename = 'school_logo_' . time() . '.' . $ext;
-                $targetPath = $uploadDir . $filename;
-
-                if (move_uploaded_file($_FILES['school_logo']['tmp_name'], $targetPath)) {
-                    $data['school_logo'] = '/assets/uploads/' . $filename;
-                } else {
-                    $_SESSION['error'] = 'ไม่สามารถย้ายไฟล์โลโก้โรงเรียนได้ (Permission denied?)';
-                    header('Location: ' . BASE_URL . '/settings?tab=school');
-                    exit;
-                }
+            $upload = $this->handleSafeLogoUpload($_FILES['school_logo'], 'school_logo');
+            if ($upload['ok']) {
+                $data['school_logo'] = $upload['path'];
             } else {
-                $_SESSION['error'] = 'ไฟล์โลโก้โรงเรียนไม่ถูกต้อง รองรับเฉพาะ PNG, JPG, SVG ไม่เกิน 2MB';
+                $_SESSION['error'] = $upload['error'];
                 header('Location: ' . BASE_URL . '/settings?tab=school');
                 exit;
             }

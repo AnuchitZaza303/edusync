@@ -119,13 +119,22 @@ class Club
         return $clubs;
     }
 
+    private function parseObjectId(string $id): ObjectId
+    {
+        $id = trim($id);
+        if (!preg_match('/^[a-fA-F0-9]{24}$/', $id)) {
+            throw new \InvalidArgumentException('รหัสอ้างอิงชุมนุมไม่ถูกต้อง');
+        }
+        return new ObjectId($id);
+    }
+
     /**
      * ค้นหาชุมนุมจาก ID
      */
     public function findById(string $id): ?array
     {
         try {
-            $result = $this->collection->findOne(['_id' => new ObjectId($id)]);
+            $result = $this->collection->findOne(['_id' => $this->parseObjectId($id)]);
             if ($result) {
                 $c = $this->formatClubDoc((array) $result);
                 $memberModel = new ClubMember();
@@ -133,7 +142,7 @@ class Club
                 return $c;
             }
             return null;
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             return null;
         }
     }
@@ -226,7 +235,7 @@ class Club
         }
 
         return $this->collection->updateOne(
-            ['_id' => new ObjectId($id)],
+            ['_id' => $this->parseObjectId($id)],
             ['$set' => $updateFields]
         );
     }
@@ -236,11 +245,13 @@ class Club
      */
     public function delete(string $id): MongoDB\DeleteResult
     {
+        $oid = $this->parseObjectId($id);
+
         // ลบสมาชิกของชุมนุมนี้
         $memberModel = new ClubMember();
         $memberModel->deleteByClubId($id);
 
-        return $this->collection->deleteOne(['_id' => new ObjectId($id)]);
+        return $this->collection->deleteOne(['_id' => $oid]);
     }
 
     /**
@@ -248,10 +259,11 @@ class Club
      */
     public function updateEnrolledCount(string $id): int
     {
+        $oid = $this->parseObjectId($id);
         $memberModel = new ClubMember();
         $count = $memberModel->countByClubId($id);
         $this->collection->updateOne(
-            ['_id' => new ObjectId($id)],
+            ['_id' => $oid],
             ['$set' => ['enrolled_count' => $count, 'updated_at' => new UTCDateTime()]]
         );
         return $count;

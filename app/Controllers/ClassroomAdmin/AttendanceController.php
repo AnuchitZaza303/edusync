@@ -295,7 +295,7 @@ class AttendanceController
         $customHolidays = $this->customHolidayModel->getHolidays($year, $month);
         $holidays = ThaiHolidayHelper::getHolidaysForMonth($year, $month, $customHolidays);
         
-        $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $month, $year);
+        $daysInMonth = (int) date('t', mktime(0, 0, 0, $month, 1, $year));
         $thaiMonths = [
             1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
             5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม',

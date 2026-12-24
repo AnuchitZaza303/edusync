@@ -114,15 +114,24 @@ class Subject
         return $subjects;
     }
 
+    private function parseObjectId(string $id): ObjectId
+    {
+        $id = trim($id);
+        if (!preg_match('/^[a-fA-F0-9]{24}$/', $id)) {
+            throw new \InvalidArgumentException('รหัสอ้างอิงรายวิชาไม่ถูกต้อง');
+        }
+        return new ObjectId($id);
+    }
+
     /**
      * ค้นหารายวิชาจาก ID
      */
     public function findById(string $id): ?array
     {
         try {
-            $result = $this->collection->findOne(['_id' => new ObjectId($id)]);
+            $result = $this->collection->findOne(['_id' => $this->parseObjectId($id)]);
             return $result ? (array) $result : null;
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             return null;
         }
     }
@@ -197,7 +206,7 @@ class Subject
         ];
 
         return $this->collection->updateOne(
-            ['_id' => new ObjectId($id)],
+            ['_id' => $this->parseObjectId($id)],
             ['$set' => $updateFields]
         );
     }
@@ -207,7 +216,7 @@ class Subject
      */
     public function delete(string $id): MongoDB\DeleteResult
     {
-        return $this->collection->deleteOne(['_id' => new ObjectId($id)]);
+        return $this->collection->deleteOne(['_id' => $this->parseObjectId($id)]);
     }
 
     /**

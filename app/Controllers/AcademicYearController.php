@@ -64,8 +64,9 @@ class AcademicYearController
                         'end_date' => $end_date
                     ]);
                     $_SESSION['success'] = 'เพิ่มข้อมูลปีการศึกษาเรียบร้อยแล้ว';
-                } catch (Exception $e) {
-                    $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+                } catch (\Throwable $e) {
+                    error_log('AcademicYearController::store error: ' . $e->getMessage());
+                    $_SESSION['error'] = 'เกิดข้อผิดพลาดในการเพิ่มข้อมูลปีการศึกษา';
                 }
             }
         }
@@ -96,8 +97,9 @@ class AcademicYearController
                         'end_date' => $end_date
                     ]);
                     $_SESSION['success'] = 'อัปเดตข้อมูลปีการศึกษาเรียบร้อยแล้ว';
-                } catch (\Exception $e) {
-                    $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+                } catch (\Throwable $e) {
+                    error_log('AcademicYearController::update error: ' . $e->getMessage());
+                    $_SESSION['error'] = 'เกิดข้อผิดพลาดในการอัปเดตข้อมูลปีการศึกษา';
                 }
             }
         }
@@ -117,8 +119,9 @@ class AcademicYearController
                 try {
                     $this->academicYearModel->setCurrent($id);
                     $_SESSION['success'] = 'ตั้งค่าปีการศึกษาปัจจุบันเรียบร้อยแล้ว';
-                } catch (Exception $e) {
-                    $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+                } catch (\Throwable $e) {
+                    error_log('AcademicYearController::set_current error: ' . $e->getMessage());
+                    $_SESSION['error'] = 'เกิดข้อผิดพลาดในการตั้งค่าปีการศึกษาปัจจุบัน';
                 }
             } else {
                 $_SESSION['error'] = 'ไม่พบรหัสอ้างอิงปีการศึกษา';
@@ -140,8 +143,9 @@ class AcademicYearController
                 try {
                     $this->academicYearModel->delete($id);
                     $_SESSION['success'] = 'ลบข้อมูลปีการศึกษาเรียบร้อยแล้ว';
-                } catch (Exception $e) {
-                    $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+                } catch (\Throwable $e) {
+                    error_log('AcademicYearController::delete error: ' . $e->getMessage());
+                    $_SESSION['error'] = 'เกิดข้อผิดพลาดในการลบข้อมูลปีการศึกษา';
                 }
             } else {
                 $_SESSION['error'] = 'ไม่พบรหัสอ้างอิงเพื่อลบ';

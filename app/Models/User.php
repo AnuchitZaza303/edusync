@@ -150,13 +150,22 @@ class User
         return $users;
     }
 
+    private function parseObjectId(string $id): MongoDB\BSON\ObjectId
+    {
+        $id = trim($id);
+        if (!preg_match('/^[a-fA-F0-9]{24}$/', $id)) {
+            throw new \InvalidArgumentException('รหัสอ้างอิงผู้ใช้ไม่ถูกต้อง');
+        }
+        return new MongoDB\BSON\ObjectId($id);
+    }
+
     /**
      * อัพเดทสิทธิ์ผู้ใช้
      */
     public function updateRole(string $id, string $role): MongoDB\UpdateResult
     {
         return $this->collection->updateOne(
-            ['_id' => new MongoDB\BSON\ObjectId($id)],
+            ['_id' => $this->parseObjectId($id)],
             ['$set' => ['role' => $role]]
         );
     }
@@ -167,7 +176,7 @@ class User
     public function approveUser(string $id): MongoDB\UpdateResult
     {
         return $this->collection->updateOne(
-            ['_id' => new MongoDB\BSON\ObjectId($id)],
+            ['_id' => $this->parseObjectId($id)],
             ['$set' => ['is_approved' => true]]
         );
     }
@@ -177,7 +186,7 @@ class User
      */
     public function deleteUser(string $id): MongoDB\DeleteResult
     {
-        return $this->collection->deleteOne(['_id' => new MongoDB\BSON\ObjectId($id)]);
+        return $this->collection->deleteOne(['_id' => $this->parseObjectId($id)]);
     }
 
     /**

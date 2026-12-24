@@ -85,8 +85,9 @@ class ClassroomController
 
                 $this->classroomModel->create($data);
                 $_SESSION['success'] = 'สร้างห้องเรียนเรียบร้อยแล้ว';
-            } catch (Exception $e) {
-                $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+            } catch (\Throwable $e) {
+                error_log('ClassroomController::store error: ' . $e->getMessage());
+                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการสร้างห้องเรียน';
             }
         }
         header('Location: ' . BASE_URL . '/classroom');
@@ -102,8 +103,9 @@ class ClassroomController
             try {
                 $this->classroomModel->delete($_POST['id']);
                 $_SESSION['success'] = 'ลบห้องเรียนเรียบร้อยแล้ว';
-            } catch (Exception $e) {
-                $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+            } catch (\Throwable $e) {
+                error_log('ClassroomController::delete error: ' . $e->getMessage());
+                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการลบห้องเรียน';
             }
         }
         header('Location: ' . BASE_URL . '/classroom');
@@ -122,8 +124,9 @@ class ClassroomController
                     'teacher_id_2' => $_POST['teacher_id_2'] ?: null
                 ]);
                 $_SESSION['success'] = 'มอบหมายครูประจำชั้นเรียบร้อยแล้ว';
-            } catch (Exception $e) {
-                $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+            } catch (\Throwable $e) {
+                error_log('ClassroomController::assignTeacher error: ' . $e->getMessage());
+                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการมอบหมายครูประจำชั้น';
             }
         }
         header('Location: ' . BASE_URL . '/classroom');
@@ -195,8 +198,9 @@ class ClassroomController
                     }
                     $_SESSION['success'] = "เพิ่มนักเรียนเข้าห้องเรียบร้อยแล้ว $count คน";
                 }
-            } catch (Exception $e) {
-                $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+            } catch (\Throwable $e) {
+                error_log('ClassroomController::addStudents error: ' . $e->getMessage());
+                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการเพิ่มนักเรียนเข้าห้อง';
             }
             header('Location: ' . BASE_URL . '/classroom/students?id=' . $_POST['classroom_id']);
             exit;
@@ -216,8 +220,9 @@ class ClassroomController
                     'raw_data.ห้อง' => ''
                 ]);
                 $_SESSION['success'] = "นำนักเรียนออกจากห้องเรียบร้อยแล้ว";
-            } catch (Exception $e) {
-                $_SESSION['error'] = 'เกิดข้อผิดพลาด: ' . $e->getMessage();
+            } catch (\Throwable $e) {
+                error_log('ClassroomController::removeStudent error: ' . $e->getMessage());
+                $_SESSION['error'] = 'เกิดข้อผิดพลาดในการนำนักเรียนออกจากห้อง';
             }
             if (!empty($_POST['classroom_id'])) {
                 header('Location: ' . BASE_URL . '/classroom/students?id=' . $_POST['classroom_id']);

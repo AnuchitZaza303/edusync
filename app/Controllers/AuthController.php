@@ -98,7 +98,10 @@ class AuthController
             return;
         }
 
-        // Set session
+        // Set session (ป้องกัน Session Fixation)
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
         $_SESSION['user_id']    = (string) $user['_id'];
         $_SESSION['username']   = $user['username'];
         $_SESSION['first_name'] = $user['first_name'];
@@ -198,8 +201,9 @@ class AuthController
                 'message'  => 'สมัครสมาชิกสำเร็จ! บัญชีของคุณกำลังรอการอนุมัติจากผู้ดูแลระบบ',
                 'redirect' => BASE_URL . '/login'
             ]);
-        } catch (Exception $e) {
-            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาด: ' . $e->getMessage()]);
+        } catch (\Throwable $e) {
+            error_log('AuthController::register error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาดในการสมัครสมาชิก กรุณาลองใหม่อีกครั้ง']);
         }
     }
 
@@ -218,11 +222,13 @@ class AuthController
      */
     private function verifyRecaptchaV3(string $token)
     {
-        error_log("Received token: " . print_r($token, true));
         if (empty($token)) {
             return "Token is empty";
         }
-        $secretKey = '6LcoSoMtAAAAAFYGvFwSjmHQeOj1g0YfWaRLUJSA';
+        $secretKey = trim((string)(getenv('RECAPTCHA_SECRET_KEY') ?: ''));
+        if ($secretKey === '') {
+            $secretKey = '6LcoSoMtAAAAAFYGvFwSjmHQeOj1g0YfWaRLUJSA';
+        }
         $url = 'https://www.google.com/recaptcha/api/siteverify';
         
         $data = [
@@ -234,7 +240,8 @@ class AuthController
             'http' => [
                 'header'  => "Content-type: application/x-www-form-urlencoded\r\n",
                 'method'  => 'POST',
-                'content' => http_build_query($data)
+                'content' => http_build_query($data),
+                'timeout' => 10,
             ]
         ];
         
@@ -242,18 +249,17 @@ class AuthController
         $response = @file_get_contents($url, false, $context);
         
         if ($response === false) {
-            error_log("reCAPTCHA failed: file_get_contents returned false");
+            error_log("reCAPTCHA verification failed: unable to connect to Google");
             return "Connection to Google failed";
         }
         
         $responseData = json_decode($response);
-        error_log("reCAPTCHA response: " . $response);
         
         if (!isset($responseData->success) || !$responseData->success) {
-            return "Google rejected token: " . $response;
+            return "Google rejected token";
         }
         if (!isset($responseData->score) || $responseData->score < 0.5) {
-            return "Score too low: " . ($responseData->score ?? 'N/A');
+            return "Score too low";
         }
         
         return true;

@@ -78,14 +78,24 @@ class Classroom
         return $this->collection->insertOne($data);
     }
 
+    private function parseObjectId(string $id): MongoDB\BSON\ObjectId
+    {
+        $id = trim($id);
+        if (!preg_match('/^[a-fA-F0-9]{24}$/', $id)) {
+            throw new \InvalidArgumentException('รหัสอ้างอิงห้องเรียนไม่ถูกต้อง');
+        }
+        return new MongoDB\BSON\ObjectId($id);
+    }
+
     /**
      * อัปเดตข้อมูลห้องเรียน (เช่น เปลี่ยนครูประจำชั้น)
      */
     public function update(string $id, array $data)
     {
+        $oid = $this->parseObjectId($id);
         $data['updated_at'] = new MongoDB\BSON\UTCDateTime();
         return $this->collection->updateOne(
-            ['_id' => new MongoDB\BSON\ObjectId($id)],
+            ['_id' => $oid],
             ['$set' => $data]
         );
     }
@@ -96,7 +106,7 @@ class Classroom
     public function delete(string $id)
     {
         return $this->collection->deleteOne([
-            '_id' => new MongoDB\BSON\ObjectId($id)
+            '_id' => $this->parseObjectId($id)
         ]);
     }
 }

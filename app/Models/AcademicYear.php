@@ -53,13 +53,22 @@ class AcademicYear
         return $years;
     }
 
+    private function parseObjectId(string $id): MongoDB\BSON\ObjectId
+    {
+        $id = trim($id);
+        if (!preg_match('/^[a-fA-F0-9]{24}$/', $id)) {
+            throw new \InvalidArgumentException('รหัสอ้างอิงปีการศึกษาไม่ถูกต้อง');
+        }
+        return new MongoDB\BSON\ObjectId($id);
+    }
+
     /**
      * ค้นหาจาก ID
      */
     public function findById(string $id): ?array
     {
         try {
-            $result = $this->collection->findOne(['_id' => new MongoDB\BSON\ObjectId($id)]);
+            $result = $this->collection->findOne(['_id' => $this->parseObjectId($id)]);
             return $result ? (array) $result : null;
         } catch (\Throwable $e) {
             return null;
@@ -71,6 +80,7 @@ class AcademicYear
      */
     public function update(string $id, array $data): MongoDB\UpdateResult
     {
+        $oid = $this->parseObjectId($id);
         $updateData = [
             'year'       => $data['year'],
             'semester'   => $data['semester'],
@@ -80,7 +90,7 @@ class AcademicYear
         ];
 
         return $this->collection->updateOne(
-            ['_id' => new MongoDB\BSON\ObjectId($id)],
+            ['_id' => $oid],
             ['$set' => $updateData]
         );
     }
@@ -90,6 +100,13 @@ class AcademicYear
      */
     public function setCurrent(string $id): void
     {
+        // ตรวจสอบรหัสอ้างอิงและยืนยันว่ามีข้อมูลอยู่จริงก่อนรีเซ็ตทุกภาคเรียน
+        $oid = $this->parseObjectId($id);
+        $target = $this->collection->findOne(['_id' => $oid]);
+        if (!$target) {
+            throw new \InvalidArgumentException('ไม่พบปีการศึกษาที่ต้องการตั้งค่า');
+        }
+
         // 1. รีเซ็ตทุกรายการให้ is_current = false
         $this->collection->updateMany(
             [],
@@ -98,7 +115,7 @@ class AcademicYear
 
         // 2. ตั้งรายการที่เลือกให้ is_current = true
         $this->collection->updateOne(
-            ['_id' => new MongoDB\BSON\ObjectId($id)],
+            ['_id' => $oid],
             ['$set' => ['is_current' => true]]
         );
     }
@@ -117,6 +134,6 @@ class AcademicYear
      */
     public function delete(string $id): MongoDB\DeleteResult
     {
-        return $this->collection->deleteOne(['_id' => new MongoDB\BSON\ObjectId($id)]);
+        return $this->collection->deleteOne(['_id' => $this->parseObjectId($id)]);
     }
 }
